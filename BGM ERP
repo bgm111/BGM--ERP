@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Enterprise ERP - Discount Safeguards & Partial Payments</title>
+  <style>
+    :root { --primary: #2563eb; --bg: #f8fafc; --sidebar: #0f172a; --text: #334155; --danger: #dc2626; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); display: flex; height: 100vh; }
+    
+    nav { width: 250px; background: var(--sidebar); color: #fff; padding: 1rem; display: flex; flex-direction: column; gap: 0.5rem; }
+    nav h2 { font-size: 1.1rem; margin-bottom: 1rem; color: #38bdf8; letter-spacing: 0.5px; }
+    nav button { background: none; border: none; color: #94a3b8; padding: 0.75rem 1rem; text-align: left; width: 100%; border-radius: 6px; cursor: pointer; font-weight: 500; }
+    nav button:hover, nav button.active { background: #1e293b; color: #fff; }
+
+    main { flex: 1; padding: 2rem; overflow-y: auto; }
+    .page { display: none; }
+    .page.active { display: block; }
+    
+    .card { background: #fff; padding: 1.5rem; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); margin-bottom: 1.5rem; }
+    .grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; align-items: end; }
+    label { font-size: 0.85rem; font-weight: 600; display: block; margin-bottom: 0.25rem; }
+    input, select, button.btn { padding: 0.5rem; border: 1px solid #cbd5e1; border-radius: 4px; width: 100%; box-sizing: border-box; }
+    button.btn { background: var(--primary); color: white; border: none; font-weight: 600; cursor: pointer; }
+    button.btn:hover { background: #1d4ed8; }
+    
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+    th, td { text-align: left; padding: 0.65rem; border-bottom: 1px solid #e2e8f0; font-size: 0.9rem; }
+    th { background: #f1f5f9; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px; }
+    .badge-paid { color: #16a34a; font-weight: bold; }
+    .badge-partial { color: #d97706; font-weight: bold; }
+    .badge-unpaid { color: #dc2626; font-weight: bold; }
+    .debit { color: #2563eb; }
+    .credit { color: #d97706; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+    
+    .pos-summary { background: #f1f5f9; padding: 1rem; border-radius: 6px; margin-top: 1rem; }
+    .pos-summary div { display: flex; justify-content: space-between; margin-bottom: 0.5rem; font-weight: 600; }
+    .alert-box { color: var(--danger); font-size: 0.85rem; font-weight: bold; margin-top: 0.5rem; display: none; }
+  </style>
+</head>
+<body>
+
+  <nav>
+    <h2>Enterprise ERP</h2>
+    <button class="active" onclick="showPage('inventory', this)">📦 Stores & Stock In</button>
+    <button onclick="showPage('directory', this)">📇 Directory (Vendors & Clients)</button>
+    <button onclick="showPage('finance', this)">💰 Finance & Payment Accounts</button>
+    <button onclick="showPage('payBills', this)">🧾 Supplier Bill Settlements</button>
+    <button onclick="showPage('customerSettlement', this)">💵 Customer Bill Settlements</button>
+    <button onclick="showPage('pos', this)">🛒 Point of Sale (POS)</button>
+    <button onclick="showPage('ledger', this)">📖 Double-Entry Ledger</button>
+    <button onclick="showPage('statements', this)">📊 Financial Statements</button>
+  </nav>
+
+  <main>
+    <div id="inventory" class="page active">
+      <h2>Store Stock & Master Catalog Management</h2>
+      
+      <div class="card">
+        <h3>1. Create New Stock Item Master Code</h3>
+        <form class="grid-form" onsubmit="createStockMaster(event)">
+          <div><label>Stock Code / SKU</label><input type="text" id="masterCode" required placeholder="e.g. OIL-5W30"></div>
+          <div><label>Item Name</label><input type="text" id="masterName" required placeholder="e.g. Synthetic Engine Oil"></div>
+          <div><label>Detailed Description</label><input type="text" id="masterDesc" required placeholder="e.g. 5L Synthetic Motor Oil 5W-30"></div>
+          <div><button type="submit" class="btn">+ Register Item Code</button></div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h3>2. Receive Goods into Store (Stock In)</h3>
+        <form class="grid-form" onsubmit="receiveStock(event)">
+          <div>
+            <label>Target Store Location</label>
+            <select id="stockStore" required>
+              <option value="Main Store">Main Store</option>
+              <option value="Warehouse A">Warehouse A</option>
+              <option value="Branch B">Branch B</option>
+            </select>
+          </div>
+          <div><label>Select Supplier</label><select id="stockSupplier" required></select></div>
+          <div><label>Select Item Code</label><select id="stockItemCode" required></select></div>
+          <div><label>Quantity Received</label><input type="number" id="itemQty" min="1" required></div>
+          <div><label>Unit Cost Price ($)</label><input type="number" step="0.01" id="itemCost" required></div>
+          <div><label>Markup (%)</label><input type="number" id="itemMarkup" value="30" required></div>
+          <div>
+            <label>Purchase Terms</label>
+            <select id="stockPayment">
+              <option value="Credit">Credit (Generate Bill Payable)</option>
+              <option value="Direct">Direct Cash/Bank Payment</option>
+            </select>
+          </div>
+          <div><button type="submit" class="btn">Receive Stock</button></div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h3>Current Store Inventories</h3>
+        <table>
+          <thead>
+            <tr><th>Store</th><th>Code</th><th>Item Name</th><th>Qty</th><th>Cost</th><th>Markup</th><th>Min Selling Price (5%)</th><th>Selling Price</th></tr>
+          </thead>
+          <tbody id="inventoryTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="directory" class="page">
+      <h2>Suppliers & Customers Directory</h2>
+      <div class="two-col">
+        <div class="card">
+          <h3>Register Supplier / Vendor</h3>
+          <form class="grid-form" style="grid-template-columns: 1fr;" onsubmit="addSupplier(event)">
+            <div><label>Supplier Name</label><input type="text" id="suppName" required placeholder="e.g. Kenya Petroleum Distributors"></div>
+            <div><label>Contact Email / Phone</label><input type="text" id="suppContact" required placeholder="orders@kpd.co.ke"></div>
+            <div><button type="submit" class="btn">+ Add Supplier</button></div>
+          </form>
+          <hr style="margin: 1.5rem 0; border: 0; border-top: 1px solid #e2e8f0;">
+          <h4>Supplier Directory</h4>
+          <table>
+            <thead><tr><th>ID</th><th>Supplier Name</th><th>Contact</th></tr></thead>
+            <tbody id="supplierDirTable"></tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h3>Register Customer</h3>
+          <form class="grid-form" style="grid-template-columns: 1fr;" onsubmit="addCustomer(event)">
+            <div><label>Customer Name</label><input type="text" id="custName" required placeholder="e.g. Express Motor Repairs"></div>
+            <div><label>Contact Email / Phone</label><input type="text" id="custContact" required placeholder="info@express.com"></div>
+            <div><button type="submit" class="btn">+ Add Customer</button></div>
+          </form>
+          <hr style="margin: 1.5rem 0; border: 0; border-top: 1px solid #e2e8f0;">
+          <h4>Customer Directory</h4>
+          <table>
+            <thead><tr><th>ID</th><th>Customer Name</th><th>Contact</th></tr></thead>
+            <tbody id="customerDirTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div id="finance" class="page">
+      <h2>Finance Module - Payment Accounts</h2>
+      <div class="card">
+        <h3>Create Financial Payment Account (Bank / M-Pesa / Cash)</h3>
+        <form class="grid-form" onsubmit="addPayAccount(event)">
+          <div><label>Account Name</label><input type="text" id="accName" required placeholder="e.g. Equity Bank / MPesa Paybill"></div>
+          <div>
+            <label>Account Category</label>
+            <select id="accCategory" required>
+              <option value="Bank">Bank Account</option>
+              <option value="M-Pesa">M-Pesa / Mobile Money</option>
+              <option value="Cash">Cash Account</option>
+            </select>
+          </div>
+          <div><label>Opening Balance ($)</label><input type="number" step="0.01" id="accBalance" value="1000.00" required></div>
+          <div><button type="submit" class="btn">+ Create Account</button></div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h3>Liquid Payment Accounts Ledger</h3>
+        <table>
+          <thead><tr><th>ID</th><th>Account Name</th><th>Category</th><th>Current Balance ($)</th></tr></thead>
+          <tbody id="financialAccountsTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="payBills" class="page">
+      <h2>Supplier Bill Settlement Centre (Payables)</h2>
+      <div class="card">
+        <h3>Pay Supplier Bills (Full or Partial)</h3>
+        <div class="grid-form">
+          <div><label>1. Select Supplier</label><select id="settleSupplier" onchange="loadSupplierBills()"></select></div>
+          <div><label>2. Select Outstanding Bill</label><select id="settleBill" onchange="updateSupplierAmountField()"></select></div>
+          <div><label>3. Payment Amount ($)</label><input type="number" step="0.01" id="suppPayAmount" required></div>
+          <div><label>4. Payment Channel to Credit</label><select id="settlePayAccount"></select></div>
+          <div><button type="button" class="btn" onclick="executeBillPayment()">Settle Supplier Bill</button></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>All Supplier Bills (Bills Payable)</h3>
+        <table>
+          <thead><tr><th>Bill #</th><th>Supplier</th><th>Item</th><th>Total ($)</th><th>Balance Due ($)</th><th>Status</th></tr></thead>
+          <tbody id="billsTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="customerSettlement" class="page">
+      <h2>Customer Bill Settlement Centre (Receivables)</h2>
+      <div class="card">
+        <h3>Receive Payment for Customer Credit Invoices (Full or Partial)</h3>
+        <div class="grid-form">
+          <div><label>1. Select Customer</label><select id="settleCustomer" onchange="loadCustomerInvoices()"></select></div>
+          <div><label>2. Select Outstanding Invoice</label><select id="settleInvoice" onchange="updateCustomerAmountField()"></select></div>
+          <div><label>3. Payment Amount Received ($)</label><input type="number" step="0.01" id="custPayAmount" required></div>
+          <div><label>4. Select Bank/Account to DEBIT</label><select id="custDebitPayAccount"></select></div>
+          <div><button type="button" class="btn" onclick="executeCustomerPayment()">Receive Payment</button></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Customer Outstanding Credit Invoices</h3>
+        <table>
+          <thead><tr><th>Invoice #</th><th>Customer Name</th><th>Item Sold</th><th>Total ($)</th><th>Balance Due ($)</th><th>Status</th></tr></thead>
+          <tbody id="customerInvoicesTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="pos" class="page">
+      <h2>Point of Sale (POS)</h2>
+      <div class="card">
+        <h3>Issue Customer Invoice / Sale</h3>
+        <form class="grid-form" onsubmit="makeSale(event)">
+          <div>
+            <label>Select Customer</label>
+            <select id="posCustomer" required></select>
+          </div>
+          <div>
+            <label>Dispatch Store Location</label>
+            <select id="posStore" onchange="updatePosItems()" required>
+              <option value="Main Store">Main Store</option>
+              <option value="Warehouse A">Warehouse A</option>
+              <option value="Branch B">Branch B</option>
+            </select>
+          </div>
+          <div>
+            <label>Select Stock Item</label>
+            <select id="posItem" onchange="calculatePosTotal()" required></select>
+          </div>
+          <div>
+            <label>Quantity</label>
+            <input type="number" id="posQty" min="1" value="1" oninput="calculatePosTotal()" required>
+          </div>
+          <div>
+            <label>Discount Amount ($)</label>
+            <input type="number" step="0.01" id="posDiscount" value="0.00" min="0" oninput="calculatePosTotal()">
+          </div>
+          <div>
+            <label>Payment Terms</label>
+            <select id="posPayment" onchange="togglePosAccountSelect()">
+              <option value="Credit">Credit Sale (Customer Debtor Bill)</option>
+              <option value="Cash">Immediate Payment</option>
+            </select>
+          </div>
+          <div id="posAccountDiv" style="display:none;">
+            <label>Debit Bank/Account (+ Funds)</label>
+            <select id="posDebitAccount"></select>
+          </div>
+          <div><button type="submit" class="btn">Complete Sale</button></div>
+        </form>
+
+        <div class="pos-summary">
+          <div><span>Standard Selling Price:</span><span id="posSummaryStandard">$0.00</span></div>
+          <div><span>Subtotal (Gross Amount):</span><span id="posSummarySubtotal">$0.00</span></div>
+          <div><span>Discount Offered:</span><span id="posSummaryDiscount" style="color: var(--danger);">-$0.00</span></div>
+          <hr>
+          <div><span>Minimum Allowed Floor Price (5% Markup):</span><span id="posSummaryFloor">$0.00</span></div>
+          <div style="font-size: 1.1rem; color: var(--primary);"><span>Final Net Selling Price:</span><span id="posSummaryNet">$0.00</span></div>
+          <div id="posAlert" class="alert-box">⚠️ Discount rejected! Selling price falls below the mandatory 5% minimum markup floor.</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="ledger" class="page">
+      <h2>Double-Entry General Ledger Log</h2>
+      <div class="card">
+        <h3>System Audit Trail</h3>
+        <table>
+          <thead><tr><th>Txn #</th><th>Description</th><th>Debit Account</th><th>Credit Account</th><th>Amount ($)</th></tr></thead>
+          <tbody id="ledgerTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="statements" class="page">
+      <h2>Financial Statements</h2>
+      <div class="two-col">
+        <div class="card">
+          <h3>Profit & Loss Statement</h3>
+          <p>Sales Revenue: <strong id="plRevenue">$0.00</strong></p>
+          <p>Cost of Goods Sold (COGS): <strong id="plCogs">-$0.00</strong></p>
+          <hr>
+          <h4>Net Profit: <span id="plProfit">$0.00</span></h4>
+        </div>
+
+        <div class="card">
+          <h3>Statement of Financial Position</h3>
+          <h4>Assets</h4>
+          <p>Total Liquid Accounts (Banks/M-Pesa/Cash): <span id="bsCash">$0.00</span></p>
+          <p>Accounts Receivable (Debtors): <span id="bsDebtors">$0.00</span></p>
+          <p>Stock Inventory Value: <span id="bsInventory">$0.00</span></p>
+          <h4>Liabilities & Equity</h4>
+          <p>Total Outstanding Bills Payable: <span id="bsPayables">$0.00</span></p>
+          <p>Retained Earnings (Profit): <span id="bsEquity">$0.00</span></p>
+          <hr>
+          <h4>Assets Total: <span id="bsTotalAssets">$0.00</span> | Equities Total: <span id="bsTotalEquities">$0.00</span></h4>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    let stockCatalog = [];
+    let inventory = [];
+    let suppliers = [];
+    let customers = [];
+    let supplierBills = [];
+    let customerInvoices = [];
+    let paymentAccounts = [];
+    let journalEntries = [];
+
+    let accounts = { salesRevenue: 0, cogs: 0 };
+
+    function recordJournal(description, debitAcc, creditAcc, amount) {
+      journalEntries.push({ id: journalEntries.length + 1, description, debitAcc, creditAcc, amount });
+    }
+
+    function showPage(pageId, btn) {
+      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+      document.getElementById(pageId).classList.add('active');
+      btn.classList.add('active');
+      renderAll();
+    }
+
+    // 1. Stock Master & Receiving
+    function createStockMaster(e) {
+      e.preventDefault();
+      const code = document.getElementById('masterCode').value.toUpperCase().trim();
+      const name = document.getElementById('masterName').value.trim();
+      const desc = document.getElementById('masterDesc').value.trim();
+
+      if (stockCatalog.some(i => i.code === code)) return alert("Stock Code exists!");
+
+      stockCatalog.push({ code, name, desc });
+      e.target.reset(); renderAll(); alert(`Stock Item [${code}] created!`);
+    }
+
+    function receiveStock(e) {
+      e.preventDefault();
+      const store = document.getElementById('stockStore').value;
+      const suppId = parseInt(document.getElementById('stockSupplier').value);
+      const stockCode = document.getElementById('stockItemCode').value;
+      const qty = parseInt(document.getElementById('itemQty').value);
+      const cost = parseFloat(document.getElementById('itemCost').value);
+      const markup = parseFloat(document.getElementById('itemMarkup').value);
+
+      if (!suppId || !stockCode) return alert("Select supplier and stock code!");
+
+      const supplier = suppliers.find(s => s.id === suppId);
+      const masterItem = stockCatalog.find(i => i.code === stockCode);
+      const sellingPrice = cost + (cost * (markup / 100));
+      const minSellingPrice = cost * 1.05; // 5% Mandatory Floor
+      const totalCost = cost * qty;
+
+      const existing = inventory.find(i => i.code === stockCode && i.store === store);
+      if(existing) {
+        existing.qty += qty;
+        existing.cost = cost;
+        existing.sellingPrice = sellingPrice;
+        existing.minSellingPrice = minSellingPrice;
+      } else {
+        inventory.push({ 
+          id: inventory.length + 1, store, code: masterItem.code, 
+          name: masterItem.name, desc: masterItem.desc, qty, cost, markup, sellingPrice, minSellingPrice 
+        });
+      }
+
+      const billId = 5000 + supplierBills.length + 1;
+      supplierBills.push({
+        billNo: billId, supplierId: supplier.id, supplierName: supplier.name,
+        item: `${masterItem.name} (${masterItem.code})`, totalAmount: totalCost, balance: totalCost, status: 'Unpaid'
+      });
+
+      recordJournal(`Stock Received [${masterItem.code}] into ${store}`, 'Stock Inventory (Asset)', `Bills Payable: ${supplier.name} (Liability)`, totalCost);
+      e.target.reset(); renderAll(); alert(`Stock Received! Bill #${billId} generated.`);
+    }
+
+    // Directories & Finance
+    function addSupplier(e) {
+      e.preventDefault();
+      suppliers.push({ id: suppliers.length + 1, name: document.getElementById('suppName').value, contact: document.getElementById('suppContact').value });
+      e.target.reset(); renderAll(); alert("Supplier added!");
+    }
+
+    function addCustomer(e) {
+      e.preventDefault();
+      customers.push({ id: customers.length + 1, name: document.getElementById('custName').value, contact: document.getElementById('custContact').value });
+      e.target.reset(); renderAll(); alert("Customer added!");
+    }
+
+    function addPayAccount(e) {
+      e.preventDefault();
+      paymentAccounts.push({ id: paymentAccounts.length + 1, name: document.getElementById('accName').value, category: document.getElementById('accCategory').value, balance: parseFloat(document.getElementById('accBalance').value) });
+      e.target.reset(); renderAll(); alert("Payment Account Created!");
+    }
+
+    // Settlements
+    function loadSupplierBills() {
+      const suppId = parseInt(document.getElementById('settleSupplier').value);
+      const openBills = supplierBills.filter(b => b.supplierId === suppId && b.balance > 0);
+      document.getElementById('settleBill').innerHTML = openBills.map(b => `<option value="${b.billNo}" data-balance="${b.balance}">Bill #${b.billNo} - ${b.item} (Bal: $${b.balance.toFixed(2)})</option>`).join('');
+      updateSupplierAmountField();
+    }
+
+    function updateSupplierAmountField() {
+      const billSelect = document.getElementById('settleBill');
+      const selectedOption = billSelect.options[billSelect.selectedIndex];
+      document.getElementById('suppPayAmount').value = selectedOption ? parseFloat(selectedOption.dataset.balance).toFixed(2) : '';
+    }
+
+    function executeBillPayment() {
+      const billNo = parseInt(document.getElementById('settleBill').value);
+      const accId = parseInt(document.getElementById('settlePayAccount').value);
+      const payAmount = parseFloat(document.getElementById('suppPayAmount').value);
+
+      if (!billNo || !accId || isNaN(payAmount) || payAmount <= 0) return alert("Select bill and valid amount.");
+      const bill = supplierBills.find(b => b.billNo === billNo);
+      const account = paymentAccounts.find(a => a.id === accId);
+
+      if (payAmount > bill.balance) return alert("Payment exceeds bill balance!");
+      if (account.balance < payAmount) return alert("Insufficient funds!");
+
+      account.balance -= payAmount;
+      bill.balance -= payAmount;
+      bill.status = bill.balance === 0 ? 'Paid' : 'Partial';
+
+      recordJournal(`Payment for Bill #${bill.billNo} via ${account.name}`, `Bills Payable: ${bill.supplierName} (Liability)`, `${account.name} (Asset)`, payAmount);
+      renderAll(); alert(`Paid $${payAmount.toFixed(2)} towards Bill #${bill.billNo}!`);
+    }
+
+    function loadCustomerInvoices() {
+      const custId = parseInt(document.getElementById('settleCustomer').value);
+      const openInvoices = customerInvoices.filter(i => i.customerId === custId && i.balance > 0);
+      document.getElementById('settleInvoice').innerHTML = openInvoices.map(i => `<option value="${i.invoiceNo}" data-balance="${i.balance}">Invoice #${i.invoiceNo} - ${i.item} (Bal: $${i.balance.toFixed(2)})</option>`).join('');
+      updateCustomerAmountField();
+    }
+
+    function updateCustomerAmountField() {
+      const invSelect = document.getElementById('settleInvoice');
+      const selectedOption = invSelect.options[invSelect.selectedIndex];
+      document.getElementById('custPayAmount').value = selectedOption ? parseFloat(selectedOption.dataset.balance).toFixed(2) : '';
+    }
+
+    function executeCustomerPayment() {
+      const invoiceNo = parseInt(document.getElementById('settleInvoice').value);
+      const accId = parseInt(document.getElementById('custDebitPayAccount').value);
+      const payAmount = parseFloat(document.getElementById('custPayAmount').value);
+
+      if (!invoiceNo || !accId || isNaN(payAmount) || payAmount <= 0) return alert("Select invoice and valid amount.");
+      const invoice = customerInvoices.find(i => i.invoiceNo === invoiceNo);
+      const account = paymentAccounts.find(a => a.id === accId);
+
+      if (payAmount > invoice.balance) return alert("Payment exceeds invoice balance!");
+
+      account.balance += payAmount;
+      invoice.balance -= payAmount;
+      invoice.status = invoice.balance === 0 ? 'Paid' : 'Partial';
+
+      recordJournal(`Received payment for Invoice #${invoice.invoiceNo} into ${account.name}`, `${account.name} (Asset)`, `Accounts Receivable: ${invoice.customerName} (Asset)`, payAmount);
+      renderAll(); alert(`Received $${payAmount.toFixed(2)} for Invoice #${invoice.invoiceNo}!`);
+    }
+
+    // POS REAL-TIME CALCULATOR & SAFEGUARD ENFORCEMENT
+    function togglePosAccountSelect() {
+      document.getElementById('posAccountDiv').style.display = document.getElementById('posPayment').value === 'Cash' ? 'block' : 'none';
+    }
+
+    function updatePosItems() {
+      const selectedStore = document.getElementById('posStore').value;
+      const storeItems = inventory.filter(i => i.store === selectedStore && i.qty > 0);
+      document.getElementById('posItem').innerHTML = storeItems.map(i => 
+        `<option value="${i.id}">${i.name} [${i.code}] (Qty: ${i.qty}) - $${i.sellingPrice.toFixed(2)}</option>`
+      ).join('');
+      calculatePosTotal();
+    }
+
+    function calculatePosTotal() {
+      const itemId = parseInt(document.getElementById('posItem').value);
+      const qty = parseInt(document.getElementById('posQty').value) || 0;
+      const discount = parseFloat(document.getElementById('posDiscount').value) || 0;
+
+      const item = inventory.find(i => i.id === itemId);
+      if (!item) return;
+
+      const standardPrice = item.sellingPrice;
+      const subtotal = standardPrice * qty;
+      const minFloorPrice = (item.cost * 1.05) * qty; // Minimum 5% Markup Floor
+      const netSellingPrice = subtotal - discount;
+
+      document.getElementById('posSummaryStandard').innerText = `$${standardPrice.toFixed(2)}`;
+      document.getElementById('posSummarySubtotal').innerText = `$${subtotal.toFixed(2)}`;
+      document.getElementById('posSummaryDiscount').innerText = `-$${discount.toFixed(2)}`;
+      document.getElementById('posSummaryFloor').innerText = `$${minFloorPrice.toFixed(2)}`;
+      document.getElementById('posSummaryNet').innerText = `$${netSellingPrice.toFixed(2)}`;
+
+      const alertBox = document.getElementById('posAlert');
+      if (netSellingPrice < minFloorPrice) {
+        alertBox.style.display = 'block';
+        return false;
+      } else {
+        alertBox.style.display = 'none';
+        return true;
+      }
+    }
+
+    function makeSale(e) {
+      e.preventDefault();
+      const custId = parseInt(document.getElementById('posCustomer').value);
+      const itemId = parseInt(document.getElementById('posItem').value);
+      const qty = parseInt(document.getElementById('posQty').value);
+      const discount = parseFloat(document.getElementById('posDiscount').value) || 0;
+      const paymentTerms = document.getElementById('posPayment').value;
+
+      const item = inventory.find(i => i.id === itemId);
+      const customer = customers.find(c => c.id === custId);
+      if (!item || item.qty < qty) return alert("Insufficient stock quantity!");
+
+      const subtotal = item.sellingPrice * qty;
+      const minFloorPrice = (item.cost * 1.05) * qty;
+      const netSellingPrice = subtotal - discount;
+
+      // ENFORCE 5% MARKUP SAFEGUARD
+      if (netSellingPrice < minFloorPrice) {
+        alert(`SALE REJECTED! Minimum allowed price for ${qty} unit(s) is $${minFloorPrice.toFixed(2)} (5% markup floor). Net price of $${netSellingPrice.toFixed(2)} is too low.`);
+        return;
+      }
+
+      item.qty -= qty;
+      const totalCost = item.cost * qty;
+      const invoiceNo = 8000 + customerInvoices.length + 1;
+
+      accounts.salesRevenue += netSellingPrice;
+
+      if (paymentTerms === 'Cash') {
+        const accId = parseInt(document.getElementById('posDebitAccount').value);
+        const account = paymentAccounts.find(a => a.id === accId);
+        account.balance += netSellingPrice;
+
+        customerInvoices.push({ invoiceNo, customerId: customer.id, customerName: customer.name, item: `${item.name} (${item.code})`, totalAmount: netSellingPrice, balance: 0, status: 'Paid' });
+        recordJournal(`Cash Sale Invoice #${invoiceNo} (Discount: $${discount.toFixed(2)})`, `${account.name} (Asset)`, 'Sales Revenue (Income)', netSellingPrice);
+      } else {
+        customerInvoices.push({ invoiceNo, customerId: customer.id, customerName: customer.name, item: `${item.name} (${item.code})`, totalAmount: netSellingPrice, balance: netSellingPrice, status: 'Unpaid' });
+        recordJournal(`Credit Sale Invoice #${invoiceNo} to ${customer.name}`, `Accounts Receivable: ${customer.name} (Asset)`, 'Sales Revenue (Income)', netSellingPrice);
+      }
+
+      accounts.cogs += totalCost;
+      recordJournal(`Stock COGS reduction for Invoice #${invoiceNo}`, 'Cost of Goods Sold (Expense)', 'Stock Inventory (Asset)', totalCost);
+
+      e.target.reset();
+      document.getElementById('posDiscount').value = '0.00';
+      renderAll();
+      alert(`Invoice #${invoiceNo} issued successfully! Net Sale: $${netSellingPrice.toFixed(2)}`);
+    }
+
+    function getStatusBadge(status) {
+      if (status === 'Paid') return `<span class="badge-paid">Paid</span>`;
+      if (status === 'Partial') return `<span class="badge-partial">Partial</span>`;
+      return `<span class="badge-unpaid">Unpaid</span>`;
+    }
+
+    // UI Sync Engine
+    function renderAll() {
+      document.getElementById('inventoryTable').innerHTML = inventory.map(i => `
+        <tr><td><strong>${i.store}</strong></td><td><code>${i.code}</code></td><td>${i.name}</td><td>${i.qty}</td><td>$${i.cost.toFixed(2)}</td><td>${i.markup}%</td><td>$${i.minSellingPrice.toFixed(2)}</td><td>$${i.sellingPrice.toFixed(2)}</td></tr>
+      `).join('');
+
+      document.getElementById('stockItemCode').innerHTML = stockCatalog.map(c => `<option value="${c.code}">${c.code} - ${c.name}</option>`).join('');
+      document.getElementById('supplierDirTable').innerHTML = suppliers.map(s => `<tr><td>${s.id}</td><td><strong>${s.name}</strong></td><td>${s.contact}</td></tr>`).join('');
+      document.getElementById('customerDirTable').innerHTML = customers.map(c => `<tr><td>${c.id}</td><td><strong>${c.name}</strong></td><td>${c.contact}</td></tr>`).join('');
+
+      document.getElementById('stockSupplier').innerHTML = suppliers.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+      document.getElementById('posCustomer').innerHTML = customers.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+      document.getElementById('settleSupplier').innerHTML = suppliers.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+      document.getElementById('settleCustomer').innerHTML = customers.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+      
+      const accOptions = paymentAccounts.map(a => `<option value="${a.id}">${a.name} (${a.category}) - $${a.balance.toFixed(2)}</option>`).join('');
+      document.getElementById('settlePayAccount').innerHTML = accOptions;
+      document.getElementById('custDebitPayAccount').innerHTML = accOptions;
+      document.getElementById('posDebitAccount').innerHTML = accOptions;
+
+      document.getElementById('financialAccountsTable').innerHTML = paymentAccounts.map(a => `<tr><td>${a.id}</td><td><strong>${a.name}</strong></td><td>${a.category}</td><td>$${a.balance.toFixed(2)}</td></tr>`).join('');
+      document.getElementById('billsTable').innerHTML = supplierBills.map(b => `<tr><td>#${b.billNo}</td><td><strong>${b.supplierName}</strong></td><td>${b.item}</td><td>$${b.totalAmount.toFixed(2)}</td><td>$${b.balance.toFixed(2)}</td><td>${getStatusBadge(b.status)}</td></tr>`).join('');
+      document.getElementById('customerInvoicesTable').innerHTML = customerInvoices.map(i => `<tr><td>#${i.invoiceNo}</td><td><strong>${i.customerName}</strong></td><td>${i.item}</td><td>$${i.totalAmount.toFixed(2)}</td><td>$${i.balance.toFixed(2)}</td><td>${getStatusBadge(i.status)}</td></tr>`).join('');
+      document.getElementById('ledgerTable').innerHTML = journalEntries.map(j => `<tr><td>#${j.id}</td><td>${j.description}</td><td class="debit">DR: ${j.debitAcc}</td><td class="credit">CR: ${j.creditAcc}</td><td><strong>$${j.amount.toFixed(2)}</strong></td></tr>`).join('');
+
+      const totalLiquidCash = paymentAccounts.reduce((sum, a) => sum + a.balance, 0);
+      const totalUnpaidSupplierBills = supplierBills.reduce((sum, b) => sum + b.balance, 0);
+      const totalUnpaidCustomerInvoices = customerInvoices.reduce((sum, i) => sum + i.balance, 0);
+      const totalInventoryVal = inventory.reduce((sum, i) => sum + (i.cost * i.qty), 0);
+      const grossProfit = accounts.salesRevenue - accounts.cogs;
+
+      document.getElementById('plRevenue').innerText = `$${accounts.salesRevenue.toFixed(2)}`;
+      document.getElementById('plCogs').innerText = `-$${accounts.cogs.toFixed(2)}`;
+      document.getElementById('plProfit').innerText = `$${grossProfit.toFixed(2)}`;
+
+      document.getElementById('bsCash').innerText = `$${totalLiquidCash.toFixed(2)}`;
+      document.getElementById('bsDebtors').innerText = `$${totalUnpaidCustomerInvoices.toFixed(2)}`;
+      document.getElementById('bsInventory').innerText = `$${totalInventoryVal.toFixed(2)}`;
+      document.getElementById('bsPayables').innerText = `$${totalUnpaidSupplierBills.toFixed(2)}`;
+      document.getElementById('bsEquity').innerText = `$${grossProfit.toFixed(2)}`;
+
+      document.getElementById('bsTotalAssets').innerText = `$${(totalLiquidCash + totalUnpaidCustomerInvoices + totalInventoryVal).toFixed(2)}`;
+      document.getElementById('bsTotalEquities').innerText = `$${(totalUnpaidSupplierBills + grossProfit).toFixed(2)}`;
+
+      updatePosItems();
+      loadSupplierBills();
+      loadCustomerInvoices();
+    }
+
+    // Seed Data
+    stockCatalog.push({ code: 'OIL-5W30', name: 'Synthetic Engine Oil', desc: '5L Synthetic Engine Oil 5W-30' });
+    suppliers.push({ id: 1, name: 'Kenya Petroleum Distributors', contact: 'orders@kpd.co.ke' });
+    customers.push({ id: 1, name: 'Express Motor Repairs', contact: 'info@express.com' });
+    paymentAccounts.push({ id: 1, name: 'Equity Bank Corporate', category: 'Bank', balance: 5000 });
+    paymentAccounts.push({ id: 2, name: 'M-Pesa Business Till', category: 'M-Pesa', balance: 2500 });
+    paymentAccounts.push({ id: 3, name: 'Office Cash Safe', category: 'Cash', balance: 800 });
+
+    renderAll();
+  </script>
+</body>
+</html>
